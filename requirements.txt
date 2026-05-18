@@ -1,0 +1,10 @@
+pandas
+scikit-learn
+xgboost 
+lightgbm
+optuna
+ipykernel
+jinja2
+matplotlib
+seaborn
+kagglehub
