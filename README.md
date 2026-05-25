@@ -13,9 +13,10 @@ Build a fraud detection policy that:
 
 - `notebooks/01_eda.ipynb`: exploratory data analysis and modeling plan.
 - `notebooks/02_baseline.ipynb`: baseline model comparison.
-- `notebooks/03_hyperparams_tuning.ipynb`: LightGBM tuning with Optuna.
-- `notebooks/04_threshold_tunung.ipynb`: threshold and routing policy analysis.
-- `notebooks/05_error_analysing.ipynb`: error analysis for missed fraud.
+- `notebooks/03_resampling_experiments.ipynb`: imbalance strategy experiments, including SMOTE.
+- `notebooks/04_hyperparams_tuning.ipynb`: tune the best modeling approach selected from previous experiments.
+- `notebooks/05_threshold_tuning.ipynb`: threshold and routing policy analysis for the selected model.
+- `notebooks/06_error_analysis.ipynb`: error analysis for missed fraud under the selected policy.
 - `src/fraud_detect/`: reusable data, modeling, evaluation, and config helpers.
 - `reports/`: generated experiment and EDA reports.
 - `artifacts/`: local generated model artifacts, ignored by git.
@@ -44,18 +45,18 @@ Kaggle credentials may be required in the local environment.
 The current main model is a tuned LightGBM classifier. Threshold analysis uses a two-threshold policy:
 
 - score `>= 0.85`: block transaction;
-- score `>= 0.002` and `< 0.85`: send to verification;
-- score `< 0.002`: approve transaction.
+- score `>= 0.007713` and `< 0.85`: send to verification;
+- score `< 0.007713`: approve transaction.
 
 Current holdout result from the intermediate report:
 
-- detected fraud: `88 / 98`;
-- fraud detection rate: `89.80%`;
-- missed fraud: `10`.
+- detected fraud: `89 / 98`;
+- fraud detection rate: `90.82%`;
+- missed fraud: `9`.
 
 ## Reports
 
 See:
 
 - `reports/eda_report.md`
-- `reports/intermediate_experiment_report.md`
+- `reports/final_experiment_report.md`

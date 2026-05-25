@@ -79,9 +79,10 @@ Based on EDA, the modeling stage should:
 The next notebooks follow this plan:
 
 - `02_baseline.ipynb`: baseline models and leakage checks.
-- `03_hyperparams_tuning.ipynb`: LightGBM tuning and artifact saving.
-- `04_threshold_tunung.ipynb`: threshold policy and business goal check.
-- `05_error_analysing.ipynb`: error analysis for fraud transactions that were approved.
+- `03_resampling_experiments.ipynb`: imbalance strategy experiments, including SMOTE.
+- `04_hyperparams_tuning.ipynb`: tune and save the best modeling approach.
+- `05_threshold_tuning.ipynb`: threshold policy and business goal check for the selected model.
+- `06_error_analysis.ipynb`: error analysis for fraud transactions that were approved.
 
 ## Final Conclusion
 
