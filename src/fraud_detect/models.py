@@ -16,7 +16,7 @@ from xgboost import XGBClassifier
 from fraud_detect.config import SEED
 
 
-def make_scaled_preprocessor(feature_columns: list[str]) -> ColumnTransformer:
+def _make_scaled_preprocessor(feature_columns: list[str]) -> ColumnTransformer:
     """Create a StandardScaler preprocessor for all feature columns."""
     return ColumnTransformer(
         transformers=[
@@ -30,56 +30,13 @@ def make_scaled_preprocessor(feature_columns: list[str]) -> ColumnTransformer:
 def make_preprocessors(feature_columns: list[str]) -> dict[str, Any]:
     """Return preprocessors used by scale-sensitive and tree-based models."""
     return {
-        "scaled": make_scaled_preprocessor(feature_columns),
+        "scaled": _make_scaled_preprocessor(feature_columns),
         "tree": "passthrough",
     }
 
 
-def compute_scale_pos_weight(y: pd.Series) -> float:
-    """Compute negative/positive class ratio for boosted tree imbalance handling."""
-    positive_count = int((y == 1).sum())
-    if positive_count == 0:
-        raise ValueError("Cannot compute scale_pos_weight because y has no positive class.")
-
-    negative_count = int((y == 0).sum())
-    return negative_count / positive_count
-
-
-def make_logistic_regression_pipeline(
-    feature_columns: list[str],
-    random_state: int = SEED,
-    **model_kwargs: Any,
-) -> Pipeline:
-    params = {
-        "class_weight": "balanced",
-        "max_iter": 100,
-        "random_state": random_state,
-    }
-    params.update(model_kwargs)
-    return Pipeline(
-        [
-            ("preprocess", make_scaled_preprocessor(feature_columns)),
-            ("model", LogisticRegression(**params)),
-        ]
-    )
-
-
-def make_random_forest_pipeline(random_state: int = SEED, **model_kwargs: Any) -> Pipeline:
-    params = {
-        "class_weight": "balanced",
-        "n_jobs": -1,
-        "random_state": random_state,
-    }
-    params.update(model_kwargs)
-    return Pipeline(
-        [
-            ("preprocess", "passthrough"),
-            ("model", RandomForestClassifier(**params)),
-        ]
-    )
-
-
 def make_lightgbm_pipeline(random_state: int = SEED, **model_kwargs: Any) -> Pipeline:
+    """Build a LightGBM pipeline with the project defaults."""
     params = {
         "class_weight": "balanced",
         "n_jobs": -1,
@@ -95,24 +52,14 @@ def make_lightgbm_pipeline(random_state: int = SEED, **model_kwargs: Any) -> Pip
     )
 
 
-def make_xgboost_pipeline(
-    y_train: pd.Series,
-    random_state: int = SEED,
-    **model_kwargs: Any,
-) -> Pipeline:
-    params = {
-        "scale_pos_weight": compute_scale_pos_weight(y_train),
-        "eval_metric": "logloss",
-        "n_jobs": -1,
-        "random_state": random_state,
-    }
-    params.update(model_kwargs)
-    return Pipeline(
-        [
-            ("preprocess", "passthrough"),
-            ("model", XGBClassifier(**params)),
-        ]
-    )
+def _compute_scale_pos_weight(y: pd.Series) -> float:
+    """Compute negative/positive class ratio for boosted tree imbalance handling."""
+    positive_count = int((y == 1).sum())
+    if positive_count == 0:
+        raise ValueError("Cannot compute scale_pos_weight because y has no positive class.")
+
+    negative_count = int((y == 0).sum())
+    return negative_count / positive_count
 
 
 def make_model_candidates(
@@ -122,12 +69,53 @@ def make_model_candidates(
 ) -> dict[str, Pipeline]:
     """Create the baseline model candidate set."""
     feature_columns = X_train.columns.tolist()
+
+    logistic_regression_params = {
+        "class_weight": "balanced",
+        "max_iter": 100,
+        "random_state": random_state,
+    }
+    random_forest_params = {
+        "class_weight": "balanced",
+        "n_jobs": -1,
+        "random_state": random_state,
+    }
+    lightgbm_params = {
+        "class_weight": "balanced",
+        "n_jobs": -1,
+        "random_state": random_state,
+        "verbose": -1,
+    }
+    xgboost_params = {
+        "scale_pos_weight": _compute_scale_pos_weight(y_train),
+        "eval_metric": "logloss",
+        "n_jobs": -1,
+        "random_state": random_state,
+    }
+
     return {
-        "logistic_regression": make_logistic_regression_pipeline(
-            feature_columns=feature_columns,
-            random_state=random_state,
+        "logistic_regression": Pipeline(
+            [
+                ("preprocess", _make_scaled_preprocessor(feature_columns)),
+                ("model", LogisticRegression(**logistic_regression_params)),
+            ]
         ),
-        "random_forest": make_random_forest_pipeline(random_state=random_state),
-        "lightgbm": make_lightgbm_pipeline(random_state=random_state),
-        "xgboost": make_xgboost_pipeline(y_train=y_train, random_state=random_state),
+        "random_forest": Pipeline(
+            [
+                ("preprocess", "passthrough"),
+                ("model", RandomForestClassifier(**random_forest_params)),
+            ]
+        ),
+        "lightgbm": Pipeline(
+            [
+                ("preprocess", "passthrough"),
+                ("model", LGBMClassifier(**lightgbm_params)),
+            ]
+        ),
+        "xgboost": Pipeline(
+            [
+                ("preprocess", "passthrough"),
+                ("model", XGBClassifier(**xgboost_params)),
+            ]
+        ),
     }

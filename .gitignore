@@ -30,3 +30,5 @@ artifacts/
 .ruff_cache/
 .coverage
 htmlcov/
+
+aws.txt

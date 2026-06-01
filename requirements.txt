@@ -9,3 +9,5 @@ matplotlib
 seaborn
 kagglehub
 imbalanced-learn
+sagemaker
+boto3

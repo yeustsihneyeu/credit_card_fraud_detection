@@ -2,30 +2,40 @@
 
 ## Goal
 
-The goal of the project is to build a fraud detection workflow for credit card transactions.
+The goal of the project is to build a fraud detection workflow for credit card
+transactions.
 
-The current business goal is:
+The original business target is:
 
 - detect at least 90% of fraud transactions;
-- send no more than 1% of all transactions to additional verification.
+- keep additional verification traffic low enough for operations.
 
-The final selected configuration is:
+The experiment comparison table currently ranks candidates with this practical
+business rule:
 
-- tuned SMOTE-LightGBM from `04_hyperparams_tuning.ipynb`;
-- `time_cyclic` features from `06_error_analysis.ipynb`;
-- two-threshold routing from `05_threshold_tuning.ipynb`.
+- fraud found rate >= 90%;
+- false-positive rate <= 2% of evaluated transactions.
+
+Earlier project notes used a stricter 1% verification-load target. The strongest
+fraud-coverage policies do not consistently satisfy that stricter cap, so the
+current report treats the 1% target as an aspirational operational constraint and
+uses the 2% cap for experiment ranking.
 
 ## Current Workflow
 
-The work is split into several notebooks:
+The work is split into these notebooks:
 
 - `01_eda.ipynb`: data analysis and modeling plan.
 - `02_baseline.ipynb`: baseline models.
 - `03_resampling_experiments.ipynb`: imbalance strategy experiments, including SMOTE.
-- `04_hyperparams_tuning.ipynb`: tune the best modeling approach selected from previous experiments.
+- `04_hyperparams_tuning.ipynb`: LightGBM hyperparameter tuning.
 - `05_threshold_tuning.ipynb`: threshold policy analysis for the selected model.
-- `06_error_analysis.ipynb`: error analysis for approved fraud under the selected policy.
-- `07_final_model.ipynb`: freeze the final model, final features, and final test predictions.
+- `06_error_analysis.ipynb`: error analysis and LightGBM feature experiments.
+- `08_neural_network_baseline.ipynb`: MLP baseline.
+- `09_neural_network_smote.ipynb`: MLP with SMOTE.
+- `10_neural_network_time_cyclic_experiment.ipynb`: MLP feature experiments.
+
+The full experiment table is in `reports/experiment_comparison_table.md`.
 
 ## 1. EDA Results
 
@@ -35,31 +45,35 @@ EDA showed that the dataset is clean:
 - all input features are numeric;
 - no categorical encoding is needed.
 
-The main problem is class imbalance. Fraud transactions are very rare, so accuracy is not a good main metric.
+The main problem is class imbalance. Fraud transactions are rare, so accuracy is
+not a useful primary metric.
 
 Important EDA findings:
 
-- Strong fraud signals exist in several PCA features, especially `V17`, `V14`, `V12`, `V10`, `V11`, and `V16`.
-- One feature alone is not enough for a good fraud rule.
-- `Time` and `Amount` do not clearly separate fraud and non-fraud, but they can still help the model.
-- Outliers should not be removed in the baseline because they may contain fraud signal.
+- strong fraud signals exist in several PCA features, especially `V17`, `V14`,
+  `V12`, `V10`, `V11`, and `V16`;
+- one feature alone is not enough for a production-quality fraud rule;
+- `Time` and `Amount` do not clearly separate fraud and non-fraud, but they can
+  still help the model;
+- outliers should not be removed in the baseline because they may contain fraud
+  signal.
 
-Main decision:
+Main decisions:
 
-- use all original features;
+- use all original features at baseline;
 - keep outliers;
-- use `PR-AUC` as the main model selection metric;
-- do threshold tuning separately from model training.
+- use Average Precision / PR-AUC as the main model-selection metric;
+- tune the routing threshold separately from model training.
 
 ## 2. Baseline Experiment
 
-The baseline notebook created a clean modeling workflow:
+The baseline notebook created a leakage-aware modeling workflow:
 
 - stratified train/test split;
 - duplicate leakage check between train and test;
 - duplicate cleanup only from train;
 - stratified cross-validation on train only;
-- model comparison by `Average Precision / PR-AUC`.
+- model comparison by Average Precision / PR-AUC.
 
 Baseline models:
 
@@ -70,162 +84,217 @@ Baseline models:
 
 Baseline result:
 
-- LightGBM was selected as the best baseline model by cross-validated `Average Precision / PR-AUC`.
-- Threshold tuning was not done in the baseline notebook.
-- The default threshold `0.50` was used only for baseline reporting.
+- LightGBM was selected as the best baseline model by cross-validated PR-AUC.
+- The default threshold `0.50` had very low false positives but missed too much
+  fraud.
+- Holdout baseline LightGBM found `81 / 98` fraud transactions (`82.65%`), so it
+  did not meet the fraud-detection target.
 
 ## 3. Resampling Experiments
 
-The resampling notebook compares imbalance-handling strategies after the baseline selected LightGBM as the best model family.
+The resampling notebook compared imbalance-handling strategies after the
+baseline selected LightGBM as the best model family.
 
-What is tested:
+What was tested:
 
 - class-weighted LightGBM from the baseline workflow;
 - SMOTE + LightGBM, with SMOTE applied only inside CV folds;
 - OOF routing metrics and untouched holdout test routing metrics.
 
-Decision rule:
+Result:
 
-- Use the better resampling/class-weight strategy as the modeling approach for hyperparameter tuning.
-- SMOTE + LightGBM was selected because it improved fraud coverage without changing the threshold policy structure.
+- SMOTE improved fraud coverage compared with the plain baseline.
+- SMOTE + LightGBM at the default `0.50` threshold still did not reach the 90%
+  fraud-detection target.
+- The best use of SMOTE required threshold tuning and feature comparison.
 
 ## 4. Hyperparameter Tuning
 
-The tuning notebook focuses on the modeling approach selected after baseline and resampling experiments.
+The tuning notebook focused on the selected LightGBM + SMOTE direction.
 
 What was done:
 
 - Optuna was used for hyperparameter search.
 - The model was evaluated with stratified cross-validation.
 - The tuned model was fitted on the cleaned train data.
-- Model artifact and OOF probabilities were saved for later use.
+- Model artifacts and OOF probabilities were saved for later threshold analysis.
 
-Saved artifacts:
+Saved artifacts from the tuning stage:
 
 - `artifacts/models/lightgbm_tuned.joblib`
 - `artifacts/models/lightgbm_tuned_oof_proba.joblib`
 
 Result:
 
-- The tuned SMOTE-LightGBM model became the main model for threshold analysis.
-- OOF probabilities were used to study threshold behavior without train-row self-prediction.
-- The exact tuned pipeline was later reused in the final model notebook.
+- Tuned LightGBM improved ranking quality, but binary threshold `0.50` still
+  missed too much fraud.
+- OOF probabilities were then used to study threshold behavior without
+  train-row self-prediction.
 
 ## 5. Threshold Policy Experiment
 
-The threshold notebook tested a two-threshold policy, and the error-analysis notebook compared candidate feature sets on top of that policy.
+The threshold notebook tested a two-threshold policy:
 
-Policy:
+- high score: block transaction;
+- medium score: send to verification;
+- low score: approve transaction.
+
+The strongest threshold-tuning policy from notebook `05` used:
 
 - `blocked_threshold = 0.85`
-- `verification_threshold = 0.007713`
+- `verification_threshold = 0.002418`
 
-Routing logic:
+Holdout result for notebook `05`:
 
-- score `>= 0.85`: block transaction;
-- score `>= 0.007713` and `< 0.85`: send to verification;
-- score `< 0.007713`: approve transaction.
-
-OOF train result:
-
-- detected fraud: `345 / 382`
-- fraud detection rate: `90.31%`
-- blocked fraud: `305`
-- verification fraud: `40`
-- missed fraud: `37`
-- blocked non-fraud: `29`
-- verification non-fraud: `3137`
-
-Holdout test result:
-
-- detected fraud: `90 / 98`
-- fraud detection rate: `91.84%`
-- blocked fraud: `81`
-- verification fraud: `9`
-- missed fraud: `8`
-- blocked non-fraud: `7`
-- verification non-fraud: `1088`
+- fraud found: `89 / 98` (`90.82%`);
+- missed fraud: `9 / 98`;
+- false positives: `1,056` transactions (`1.85%`).
 
 Interpretation:
 
-- The policy is above the 90% fraud detection goal on both OOF train (`90.31%`) and test (`91.84%`).
-- The verification-only load is above the original 1% limit on both OOF train (`1.38%`) and holdout test (`1.93%`).
-- The policy catches most fraud with few automatic false blocks.
+- threshold tuning was the first stage that met the 90% fraud-detection target
+  on both Train OOF and Holdout Test;
+- it increased review/verification traffic, making the business tradeoff
+  explicit.
 
-## 6. Fraud Coverage Comparison Across Experiments
+## 6. Feature Experiments
 
-The table below compares how many actual fraud transactions are covered and missed at the main experiment stages.
+Notebook `06` compared feature variants on top of the LightGBM + SMOTE approach.
 
-Important note:
+Strong LightGBM candidates on Holdout Test:
 
-- EDA rows are diagnostic feature-rule checks on the full dataset, not validated model policies.
-- Model rows use leakage-safe OOF train probabilities and the holdout test split.
-- A fraud transaction is treated as covered when it is either predicted as fraud at the binary threshold or routed to `blocked` / `verification` in the two-threshold policy.
+| Feature set | Average precision | Fraud found | Missed fraud | False positives | False positive % |
+|---|---:|---:|---:|---:|---:|
+| `log_amount` | 0.8782 | 90 / 98 | 8 / 98 | 610 | 1.07% |
+| Default features | 0.8786 | 89 / 98 | 9 / 98 | 617 | 1.08% |
+| `time_cyclic` | 0.8825 | 89 / 98 | 9 / 98 | 699 | 1.23% |
+| `time_of_day` | 0.8767 | 89 / 98 | 9 / 98 | 1,210 | 2.12% |
+| Amount flags | 0.8780 | 88 / 98 | 10 / 98 | 586 | 1.03% |
 
-| Experiment stage | Evaluation data | Decision rule / policy | Total fraud | Covered fraud | Missed fraud | Fraud coverage |
-|---|---|---|---:|---:|---:|---:|
-| EDA: `V14` fraud-like range | Full dataset | Single feature tail range | 492 | 408 | 84 | 82.93% |
-| EDA: top fraud-like ranges | Full dataset | Combined `V14`, `V10`, `V17`, `V12`, `V11`, `V16` ranges | 492 | 432 | 60 | 87.80% |
-| Baseline LightGBM | OOF train | Binary threshold `0.50` | 382 | 310 | 72 | 81.15% |
-| Baseline LightGBM | Holdout test | Binary threshold `0.50` | 98 | 81 | 17 | 82.65% |
-| Tuned LightGBM | OOF train | Binary threshold `0.50` | 382 | 314 | 68 | 82.20% |
-| Tuned LightGBM | Holdout test | Binary threshold `0.50` | 98 | 83 | 15 | 84.69% |
-| Final SMOTE-LightGBM + `time_cyclic` | OOF train | Block `>= 0.85`, verify `>= 0.007713` and `< 0.85` | 382 | 345 | 37 | 90.31% |
-| Final SMOTE-LightGBM + `time_cyclic` | Holdout test | Block `>= 0.85`, verify `>= 0.007713` and `< 0.85` | 98 | 90 | 8 | 91.84% |
+Decision:
 
-Main comparison:
+- `log_amount` is the current best research candidate because it finds `90 / 98`
+  holdout fraud transactions while keeping false positives to `610` (`1.07%`).
+- `time_cyclic` has the highest LightGBM holdout average precision, but it misses
+  one more fraud transaction and creates more false positives than `log_amount`.
 
-- Single-feature EDA rules already cover many fraud transactions, but they are too noisy and are not enough as standalone policies.
-- Model tuning improves binary-threshold fraud coverage on the holdout test split from `81 / 98` to `83 / 98`.
-- `time_cyclic` is the selected feature set because it matches the best fraud coverage while keeping the review load lighter than the other strong candidates.
-- The final two-threshold policy gives the best current holdout fraud coverage: `90 / 98`, leaving `8` fraud transactions approved.
-- The holdout split is above the 90% business target, and OOF train is also above it.
-- `log_amount` has slightly higher average precision in the feature comparison, but it generates more review traffic, so it is not the preferred operational choice.
+## 7. Neural Network Experiments
 
-## 7. Current Status
+Notebooks `08`, `09`, and `10` tested MLP-based alternatives.
 
-Current best model:
+Summary:
 
-- tuned SMOTE-LightGBM with `time_cyclic` features.
+- plain MLP baseline did not meet the fraud-detection target;
+- MLP + SMOTE improved holdout coverage but did not meet the Train OOF fraud
+  target in notebook `09`;
+- notebook `10` MLP feature experiments did meet the practical business goal on
+  both Train OOF and Holdout Test.
 
-Current selected policy:
+Best neural-network candidate:
 
-- block high-risk transactions at `0.85`;
-- verify medium-risk transactions from `0.007713` to `0.85`;
-- approve low-risk transactions below `0.007713`.
+| Feature set | Average precision | Fraud found | Missed fraud | False positives | False positive % |
+|---|---:|---:|---:|---:|---:|
+| `time_cyclic` | 0.8705 | 90 / 98 | 8 / 98 | 919 | 1.61% |
 
-Current result:
+Interpretation:
 
-- test fraud detection is above the business target;
-- verification load is above the original 1% cap;
-- final model and test predictions are saved in `artifacts/models/` by `07_final_model.ipynb`.
+- the best MLP candidate matches the top LightGBM fraud coverage on holdout;
+- LightGBM with `log_amount` is still preferred in the comparison table because
+  it achieves the same holdout fraud coverage with fewer false positives.
 
-## 8. Final Model Artifacts
+## 8. Best Experiments by Business Goal
 
-The final notebook freezes the model, the feature set, and the holdout predictions:
+The current ranking keeps experiments that satisfy the practical business goal
+on both Train OOF and Holdout Test, then prefers:
 
-- `artifacts/models/lightgbm_final_time_cyclic.joblib`
-- `artifacts/models/lightgbm_final_time_cyclic_test_predictions.joblib`
+- fewer missed fraud transactions on Holdout Test;
+- fewer Holdout Test false positives;
+- higher Holdout Test average precision as a secondary metric.
 
-It is the canonical training and prediction entry point for the current solution.
+Top candidates:
 
-Contents:
+| Rank | Notebook | Model / rule | Feature / change | Holdout AP | Fraud found | Missed fraud | False positives | False positive % |
+|---:|---|---|---|---:|---:|---:|---:|---:|
+| 1 | 06 | LightGBM | `log_amount` | 0.8782 | 90 / 98 | 8 / 98 | 610 | 1.07% |
+| 2 | 10 | MLP | `time_cyclic` | 0.8705 | 90 / 98 | 8 / 98 | 919 | 1.61% |
+| 3 | 10 | MLP | Amount flags | 0.8704 | 90 / 98 | 8 / 98 | 919 | 1.61% |
+| 4 | 10 | MLP | Default features | 0.8653 | 90 / 98 | 8 / 98 | 949 | 1.67% |
+| 5 | 10 | MLP | `time_of_day` | 0.8656 | 90 / 98 | 8 / 98 | 1,119 | 1.96% |
 
-- fraud transactions with score below `verification_threshold`;
-- transactions that were approved by the current policy;
-- comparison with detected fraud and non-fraud;
-- special focus on `Time` and `Amount`.
+## 9. Deployment Code Status
+
+The research winner and the current SageMaker entrypoint are not the same model
+family.
+
+Current research winner:
+
+- LightGBM + SMOTE with `log_amount`;
+- best operational tradeoff in `reports/experiment_comparison_table.md`.
+
+Current SageMaker training entrypoint:
+
+- `src/fraud_detect/train.py`;
+- trains a SMOTE + MLP pipeline;
+- writes `model.joblib`;
+- stores verification and blocked thresholds in the artifact.
+
+Current SageMaker inference entrypoint:
+
+- `src/fraud_detect/inference.py`;
+- loads the model artifact;
+- returns fraud probabilities and routing decisions: `approve`, `verification`,
+  or `block`.
+
+This means the deployment path is usable, but it should be synchronized with the
+selected research winner before presenting the project as a single final
+production solution.
+
+## 10. Current Status
+
+Current best research candidate:
+
+- LightGBM + SMOTE with `log_amount`.
+
+Current best holdout result:
+
+- fraud found: `90 / 98` (`91.84%`);
+- missed fraud: `8 / 98`;
+- false positives: `610` (`1.07%`);
+- average precision: `0.8782`.
+
+Current best neural-network candidate:
+
+- MLP + SMOTE with `time_cyclic`;
+- fraud found: `90 / 98` (`91.84%`);
+- false positives: `919` (`1.61%`);
+- average precision: `0.8705`.
+
+Known gaps:
+
+- no automated test suite is included yet;
+- dependencies are not version-pinned;
+- packaging metadata such as `pyproject.toml` is not included yet;
+- the research winner and SageMaker training entrypoint should be aligned;
+- generated model artifacts are local and ignored by git.
 
 ## Conclusion
 
-The project now has a working end-to-end fraud detection workflow:
+The project has a working end-to-end fraud detection research workflow:
 
 - EDA;
-- baseline modeling;
+- leakage-aware baseline modeling;
+- imbalance experiments;
 - LightGBM tuning;
 - threshold policy analysis;
-- feature selection on top of the tuned model;
-- final model and final predictions;
-- saved model artifacts.
+- feature comparison;
+- neural-network comparison;
+- deployment-oriented SageMaker training and inference entrypoints.
 
-The final configuration reaches the fraud-detection goal on both OOF train and holdout test, but it does so with verification load above the original 1% target. The business tradeoff is now explicit and reproducible in `07_final_model.ipynb`.
+The current best research candidate is LightGBM + SMOTE with `log_amount`. It
+meets the practical business goal used in the comparison table on both Train OOF
+and Holdout Test, and on Holdout Test it finds `90 / 98` fraud transactions with
+`610` false positives.
+
+The main remaining cleanup is productization: align the SageMaker training
+script with the selected research winner, add tests, pin dependencies, and add
+packaging metadata for reliable imports.

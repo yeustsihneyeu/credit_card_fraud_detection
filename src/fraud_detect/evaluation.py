@@ -8,7 +8,6 @@ import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, clone
 from sklearn.metrics import (
-    ConfusionMatrixDisplay,
     average_precision_score,
     confusion_matrix,
     f1_score,
@@ -16,7 +15,6 @@ from sklearn.metrics import (
     recall_score,
 )
 from sklearn.model_selection import StratifiedKFold, cross_val_predict, cross_validate
-import matplotlib.pyplot as plt
 
 from fraud_detect.config import CV_N_SPLITS, DEFAULT_SCORING, SEED
 
@@ -228,6 +226,8 @@ def fit_and_evaluate_test(
 
 
 def display_probs_thresholds_plot(threshold_lines: dict, probability_plot_df: pd.DataFrame):
+    import matplotlib.pyplot as plt
+
     _, ax = plt.subplots(figsize=(12, 5))
 
     not_fraud = probability_plot_df[probability_plot_df["actual_class"].eq(0)]
@@ -273,6 +273,8 @@ def display_residual_fraud_threshold_plot(
     verification_threshold: float,
 ):
     """Display low-score transactions using a zoomed y-axis below the verification threshold."""
+    import matplotlib.pyplot as plt
+
     not_fraud = probability_plot_df[probability_plot_df["actual_class"].eq(0)]
     fraud = probability_plot_df[probability_plot_df["actual_class"].eq(1)]
 
@@ -318,6 +320,9 @@ def display_residual_fraud_threshold_plot(
 
 
 def display_conf_matrix(conf_matrix):
+    import matplotlib.pyplot as plt
+    from sklearn.metrics import ConfusionMatrixDisplay
+
     if isinstance(conf_matrix, pd.DataFrame):
         conf_matrix = conf_matrix.to_numpy()
 
@@ -333,6 +338,8 @@ def display_conf_matrix(conf_matrix):
 
 def display_multi_threshold_pies(multi_threshold_summary: pd.DataFrame):
     """Show fraud and non-fraud routing shares from a multi-threshold summary."""
+    import matplotlib.pyplot as plt
+
     summary = multi_threshold_summary.iloc[0]
 
     def autopct_large_only(percent):
@@ -401,6 +408,8 @@ def display_multi_threshold_pies(multi_threshold_summary: pd.DataFrame):
 
 
 def display_pr_auc(recall, precision, average_precision):
+    import matplotlib.pyplot as plt
+
     plt.figure(figsize=(7, 5))
     plt.plot(
         recall,
